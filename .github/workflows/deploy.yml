@@ -28,7 +28,8 @@ jobs:
       - name: 画面のビルド
         run: npx tsc -b && npx vite build --base=/${{ github.event.repository.name }}/
         env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          # 中継役のURL。変わったらここを直す
+          VITE_API_URL: https://closet-note.shinpecchi-dev.workers.dev
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
