@@ -7,8 +7,9 @@
  *   GET  /login     Notion の許可画面へ送る
  *   GET  /callback  許可のあと戻ってくる場所
  *   GET  /clothes   服の一覧を返す
+ *   POST /clothes/ID  服1着の「置き場所」「最終着用日」だけを書きかえる
  */
-import type { Cloth, ClosetData, Seen } from "../../src/types";
+import type { Cloth, ClosetData, ClothChange, Seen } from "../../src/types";
 
 export interface Env {
   APP_URL: string; // 画面のURL（最後は / で終える）
@@ -32,26 +33,35 @@ export default {
     const url = new URL(req.url);
     const cors = {
       "Access-Control-Allow-Origin": new URL(env.APP_URL).origin,
-      "Access-Control-Allow-Headers": "Authorization",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST",
       "Access-Control-Expose-Headers": "X-New-Session",
       "Access-Control-Max-Age": "86400",
       Vary: "Origin",
       "Cache-Control": "no-store",
     };
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (req.method !== "GET") return Response.json({ error: "not_found" }, { status: 404, headers: cors });
+    // ログインを更新したら、処理が失敗したときも必ず画面に返す（古いトークンはもう使えないため）
+    const renewed: Renewed = {};
+    const headers = () => ({ ...cors, ...(renewed.session && { "X-New-Session": renewed.session }) });
     try {
+      const id = url.pathname.match(/^\/clothes\/([0-9a-f-]{32,36})$/)?.[1];
+      if (req.method === "POST" && id) {
+        await change(id, await readChange(req), await connectNotion(req, env, renewed));
+        return Response.json({ ok: true }, { headers: headers() });
+      }
+      if (req.method !== "GET") throw new HttpError(404, "not_found");
       if (url.pathname === "/login") return login(url, env);
       if (url.pathname === "/callback") return await callback(req, url, env);
       if (url.pathname === "/clothes") {
-        const { data, newSession } = await clothes(req, env);
-        return Response.json(data, { headers: { ...cors, ...(newSession && { "X-New-Session": newSession }) } });
+        const data = await clothes(await connectNotion(req, env, renewed));
+        return Response.json(data, { headers: headers() });
       }
       throw new HttpError(404, "not_found");
     } catch (e) {
       const known = e instanceof HttpError;
       if (!known) console.error("unexpected", e instanceof Error ? e.message : "error");
-      return Response.json({ error: known ? e.code : "server_error" }, { status: known ? e.status : 500, headers: cors });
+      return Response.json({ error: known ? e.code : "server_error" }, { status: known ? e.status : 500, headers: headers() });
     }
   },
 };
@@ -115,18 +125,21 @@ async function requestToken(env: Env, body: Record<string, string>): Promise<Tok
   return { access: j.access_token, refresh: j.refresh_token };
 }
 
-// ---------- 服の一覧 ----------
+// ---------- Notion とのやりとり ----------
 
-async function clothes(req: Request, env: Env): Promise<{ data: ClosetData; newSession?: string }> {
+interface Renewed { session?: string }
+type Method = "GET" | "POST" | "PATCH";
+type Notion = (path: string, body?: object, method?: Method) => Promise<any>;
+
+async function connectNotion(req: Request, env: Env, renewed: Renewed): Promise<Notion> {
   const sealed = (req.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
   let tokens = await unseal(sealed, env.SESSION_KEY);
   if (!tokens) throw new HttpError(401, "login_required");
-  let newSession: string | undefined;
 
   // body があれば POST、なければ GET
-  const notion: Notion = async (path, body, retry = true) => {
+  const send = async (path: string, body: object | undefined, method: Method, retry: boolean): Promise<any> => {
     const res = await fetch(`${env.NOTION_API ?? "https://api.notion.com"}/v1/${path}`, {
-      method: body ? "POST" : "GET",
+      method,
       headers: { Authorization: `Bearer ${tokens!.access}`, "Notion-Version": NOTION_VERSION, ...(body && { "Content-Type": "application/json" }) },
       ...(body && { body: JSON.stringify(body) }),
     });
@@ -135,19 +148,48 @@ async function clothes(req: Request, env: Env): Promise<{ data: ClosetData; newS
       const next = await requestToken(env, { grant_type: "refresh_token", refresh_token: tokens!.refresh });
       if (!next) throw new HttpError(401, "login_required");
       tokens = next;
-      newSession = await seal(next, env.SESSION_KEY);
-      return notion(path, body, false);
+      renewed.session = await seal(next, env.SESSION_KEY);
+      return send(path, body, method, false);
     }
     if (res.status === 401) throw new HttpError(401, "login_required");
     if (res.status === 429) throw new HttpError(429, "busy");
+    if (res.status === 403 && method === "PATCH") throw new HttpError(403, "no_write"); // 接続に書き込みの権限がない
     if (!res.ok) { console.error("notion error", res.status); throw new HttpError(502, "notion_error"); }
     return res.json();
   };
+  return (path, body, method = body ? "POST" : "GET") => send(path, body, method, true);
+}
 
+// ---------- 服を1着だけ書きかえる ----------
+
+/** 書きかえてよい2項目だけを受け取る。ほかの項目が混ざっていたら断る */
+async function readChange(req: Request): Promise<ClothChange> {
+  const bad = new HttpError(400, "bad_request");
+  const b = await req.json().catch(() => null) as Record<string, unknown> | null;
+  if (!b || typeof b !== "object" || Array.isArray(b)) throw bad;
+  const keys = Object.keys(b);
+  if (keys.length === 0 || keys.some((k) => k !== "place" && k !== "lastWorn")) throw bad;
+  const { place, lastWorn } = b;
+  if (place !== undefined && place !== null && !(typeof place === "string" && /^[^,]{1,100}$/.test(place))) throw bad;
+  if (lastWorn !== undefined && lastWorn !== null && !(typeof lastWorn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(lastWorn))) throw bad;
+  return b as ClothChange;
+}
+
+async function change(id: string, c: ClothChange, notion: Notion): Promise<void> {
+  await notion(`pages/${id}`, {
+    properties: {
+      ...(c.place !== undefined && { 置き場所: { select: c.place === null ? null : { name: c.place } } }),
+      ...(c.lastWorn !== undefined && { 最終着用日: { date: c.lastWorn === null ? null : { start: c.lastWorn } } }),
+    },
+  }, "PATCH");
+}
+
+// ---------- 服の一覧 ----------
+
+async function clothes(notion: Notion): Promise<ClosetData> {
   const { source, seen } = await findSource(notion);
   if (!source) {
-    // ログインを更新していた場合に備え、エラーでも新しいセッションを捨てない
-    return { data: { updatedAt: new Date().toISOString(), clothes: [], noDatabase: true, seen }, newSession };
+    return { updatedAt: new Date().toISOString(), clothes: [], noDatabase: true, seen };
   }
 
   const pages: any[] = [];
@@ -157,10 +199,8 @@ async function clothes(req: Request, env: Env): Promise<{ data: ClosetData; newS
     pages.push(...r.results);
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor && pages.length < 2000);
-  return { data: { updatedAt: new Date().toISOString(), clothes: pages.map(toCloth) }, newSession };
+  return { updatedAt: new Date().toISOString(), clothes: pages.map(toCloth) };
 }
-
-type Notion = (path: string, body?: object, retry?: boolean) => Promise<any>;
 
 /**
  * 許可された範囲から「服のDB」を探す。

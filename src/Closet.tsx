@@ -3,7 +3,7 @@ import type { Cloth } from "./types";
 import { GarmentArt } from "./GarmentArt";
 import { lookOf } from "./garment";
 import {
-  ARCHIVED, CATEGORIES, NO_FILTER, PLACES, TONE, WASH_FILTERS, WASH_LABEL, inSeason, splitName, washGroup,
+  ARCHIVED, CATEGORIES, NO_FILTER, PLACES, TONE, WASHING, WASH_FILTERS, WASH_LABEL, inSeason, splitName, washGroup,
   type Filters, type Season, type WashFilter,
 } from "./closetLogic";
 
@@ -83,7 +83,7 @@ function ClothCard({ cloth: c, onOpen }: { cloth: Cloth; onOpen: (c: Cloth) => v
   return (
     <li>
       <button type="button" className="card" onClick={() => onOpen(c)}>
-        <span className="art-box"><GarmentArt look={look} label="" /></span>
+        <span className="art-box"><GarmentArt look={look} label="" />{c.place === WASHING && <span className="badge">洗濯中</span>}</span>
         <span className="card-name">{title}</span>
         {colorName && <span className="color"><span className="swatch" style={{ background: look.color }} />{colorName}</span>}
         <span className={`wash wash-${TONE[group]}`}>{WASH_LABEL[group]}</span>

@@ -1,4 +1,4 @@
-import type { ClosetData } from "./types";
+import type { ClosetData, ClothChange } from "./types";
 
 // 中継役のURL。GitHub の Variables（VITE_API_URL）か .env で指定する
 const API = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
@@ -45,16 +45,31 @@ export function finishLogin(): string | null {
   return null;
 }
 
-export async function loadCloset(): Promise<ClosetData> {
+export const loadCloset = () => call<ClosetData>("/clothes");
+export const saveCloth = (id: string, change: ClothChange) => call<{ ok: true }>(`/clothes/${id}`, change);
+
+// 同時に送ると、ログインの更新が二重になって切れることがあるので、1つずつ順番に送る
+let queue: Promise<unknown> = Promise.resolve();
+function call<T>(path: string, body?: object): Promise<T> {
+  const next = queue.then(() => send<T>(path, body));
+  queue = next.catch(() => {});
+  return next;
+}
+
+async function send<T>(path: string, body?: object): Promise<T> {
+  if (session === null) throw new ApiError("login_required");
   let res: Response;
   try {
-    res = await fetch(`${API}/clothes`, { headers: { Authorization: `Bearer ${session}` } });
+    res = await fetch(API + path, {
+      headers: { Authorization: `Bearer ${session}`, ...(body && { "Content-Type": "application/json" }) },
+      ...(body && { method: "POST", body: JSON.stringify(body) }),
+    });
   } catch {
     throw new ApiError("offline");
   }
   const renewed = res.headers.get("X-New-Session");
   if (renewed) { session = renewed; set(local, SESSION, renewed); }
-  if (res.ok) return (await res.json()) as ClosetData;
+  if (res.ok) return (await res.json()) as T;
   const { error } = (await res.json().catch(() => ({ error: "server_error" }))) as { error: string };
   if (error === "login_required") disconnect();
   throw new ApiError(error);

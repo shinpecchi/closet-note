@@ -2,7 +2,8 @@ import type { Cloth } from "./types";
 import { lookOf } from "./garment";
 
 export const CATEGORIES = ["すべて", "トップス", "中間着", "アウター", "ボトムス", "靴", "靴下", "下着"];
-export const PLACES = ["すべて", "クローゼット", "自分の部屋", "別の場所（しまった）"];
+export const PLACES = ["すべて", "クローゼット", "洗濯中", "自分の部屋", "別の場所（しまった）"];
+export const WASHING = "洗濯中";
 export const ARCHIVED = "アーカイブ（手放した）";
 export const WASH_FILTERS = ["すべて", "洗濯機で洗える", "手洗い・店に出す", "未登録"] as const;
 export type WashFilter = (typeof WASH_FILTERS)[number];
@@ -17,7 +18,12 @@ export function washGroup(c: Cloth): Exclude<WashFilter, "すべて"> {
 
 export function daysSince(date: string | null): number | null {
   if (!date) return null;
-  return Math.floor((Date.now() - new Date(date).getTime()) / 86_400_000);
+  return Math.round((Date.parse(localDate()) - Date.parse(date)) / 86_400_000);
+}
+/** 端末の時刻での日付 (YYYY-MM-DD)。toISOString だと日本の朝9時まで前の日になる */
+export function localDate(d = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
 // 「シャツ（サックスブルー）」→ 名前と色に分ける

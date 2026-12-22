@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
-import type { Cloth, ClosetData } from "./types";
-import { ApiError, connect, disconnect, finishLogin, isConnected, isReady, loadCloset } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ClosetData, ClothChange } from "./types";
+import { ApiError, connect, disconnect, finishLogin, isConnected, isReady, loadCloset, saveCloth } from "./api";
 import { sample } from "./sample";
 import { GarmentArt } from "./GarmentArt";
 import { lookOf } from "./garment";
 import { Home } from "./Home";
 import { fukuerabiLink } from "./links";
 import { Closet } from "./Closet";
-import { Detail } from "./Detail";
+import { Detail, type SaveState } from "./Detail";
 import { NO_FILTER, type Filters } from "./closetLogic";
 
 const MESSAGES: Record<string, string> = {
@@ -15,8 +15,9 @@ const MESSAGES: Record<string, string> = {
   state: "ログインの確認ができませんでした。もう一度「Notionとつなぐ」を押してください。",
   login: "Notionにログインできませんでした。少し待ってから、もう一度試してください。",
   login_required: "Notionとの接続が切れました。もう一度つないでください。",
-  busy: "Notionが混み合っています。1分ほど待ってから更新してください。",
-  offline: "通信できませんでした。電波の状態を確かめて、もう一度更新してください。",
+  busy: "Notionが混み合っています。1分ほど待ってから、もう一度試してください。",
+  no_write: "Notionに書き込む許可がないため、保存できませんでした。",
+  offline: "通信できませんでした。電波の状態を確かめて、もう一度試してください。",
 };
 const messageOf = (code: string) => MESSAGES[code] ?? "Notionから服を読み込めませんでした。少し待ってから、もう一度更新してください。";
 const loginError = finishLogin(); // 画面を描く前に、URLに付いてきたログイン結果を受け取る
@@ -33,7 +34,9 @@ export function App() {
 
   const [tab, setTab] = useState<Tab>(tabOf);
   const [filters, setFilters] = useState<Filters>(NO_FILTER);
-  const [opened, setOpened] = useState<Cloth | null>(null);
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  const [save, setSave] = useState<SaveState | null>(null);
+  const edits = useRef(0); // 書きかえた回数。読み込み中に書きかえたら、古い読み込み結果を捨てる
   useEffect(() => {
     const f = () => { setTab(tabOf()); scrollTo(0, 0); };
     addEventListener("hashchange", f);
@@ -41,26 +44,67 @@ export function App() {
   }, []);
   const goTo = (t: Tab) => { location.hash = t; };
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setNotice(null);
+  const reload = useCallback(async (quiet = false) => {
+    if (!quiet) { setLoading(true); setNotice(null); }
+    const before = edits.current;
     try {
-      setData(await loadCloset());
+      const next = await loadCloset();
+      if (edits.current === before) setData(next);
     } catch (e) {
-      setNotice(messageOf(e instanceof ApiError ? e.message : ""));
+      if (!quiet || !isConnected()) setNotice(messageOf(e instanceof ApiError ? e.message : ""));
       if (!isConnected()) { setData(null); setMode("start"); }
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
   useEffect(() => { if (mode === "notion") void reload(); }, [mode, reload]);
 
+  // Notionで直して戻ってきたら、自動で読み直す（失敗しても、いまの表示はそのまま）
+  useEffect(() => {
+    if (mode !== "notion") return;
+    let leftAt = 0;
+    const f = () => {
+      if (document.visibilityState === "hidden") leftAt = Date.now();
+      else if (leftAt && Date.now() - leftAt > 3000) void reload(true);
+    };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, [mode, reload]);
+
+  // 先に画面を変え、保存できなければ元に戻す
+  const [sampleData, setSampleData] = useState(sample);
+  const changeCloth = async (id: string, change: ClothChange, isUndo = false) => {
+    const isSample = mode === "sample";
+    const old = (isSample ? sampleData : data)?.clothes.find((c) => c.id === id);
+    if (!old) return;
+    const before: ClothChange = { ...("place" in change && { place: old.place }), ...("lastWorn" in change && { lastWorn: old.lastWorn }) };
+    const apply = (part: ClothChange) => {
+      edits.current++;
+      const f = (d: ClosetData) => ({ ...d, clothes: d.clothes.map((c) => (c.id === id ? { ...c, ...part } : c)) });
+      if (isSample) setSampleData(f); else setData((d) => d && f(d));
+    };
+    apply(change);
+    setSave({ id, busy: true, message: "保存しています…" });
+    try {
+      if (!isSample) await saveCloth(id, change);
+      const done = isSample ? "見本なので、Notionには保存していません。" : isUndo ? "元に戻しました。" : "Notionに保存しました。";
+      setSave({ id, message: done, ...(!isUndo && { undo: before }) });
+    } catch (e) {
+      apply(before);
+      const code = e instanceof ApiError ? e.message : "";
+      if (!isConnected()) { setSave(null); setOpenedId(null); setData(null); setNotice(messageOf(code)); setMode("start"); return; }
+      const message = code === "no_write" || code === "busy" || code === "offline" ? MESSAGES[code]! : "保存できませんでした。少し待ってから、もう一度押してください。";
+      setSave({ id, message, reconnect: code === "no_write" });
+    }
+  };
+
   const leave = () => { disconnect(); setData(null); setNotice(null); setMode("start"); history.replaceState(null, "", location.pathname); setTab("home"); };
 
   if (mode === "start") return <Start notice={notice} onSample={() => { setNotice(null); setMode("sample"); }} />;
 
-  const shownData = mode === "sample" ? sample : data;
+  const shownData = mode === "sample" ? sampleData : data;
+  const opened = shownData?.clothes.find((c) => c.id === openedId);
   const tabs: [Tab, string][] = [["home", "ホーム"], ["closet", "クローゼット"]];
   return (
     <div className="page">
@@ -96,14 +140,15 @@ export function App() {
         </div>
       ) : shownData ? (
         tab === "home"
-          ? <Home clothes={shownData.clothes} onOpen={setOpened} onCloset={(f) => { setFilters(f); goTo("closet"); }} />
-          : <Closet clothes={shownData.clothes} filters={filters} onFilters={setFilters} onOpen={setOpened} />
+          ? <Home clothes={shownData.clothes} onOpen={(c) => setOpenedId(c.id)} onCloset={(f) => { setFilters(f); goTo("closet"); }} />
+          : <Closet clothes={shownData.clothes} filters={filters} onFilters={setFilters} onOpen={(c) => setOpenedId(c.id)} />
       ) : loading && <p className="message">服を読み込んでいます…</p>}
       <footer className="foot">
         {mode === "notion" && <button type="button" onClick={() => void reload()} disabled={loading}>{loading ? "読み込み中…" : "Notionから読み直す"}</button>}
         <button type="button" onClick={leave}>{mode === "sample" ? "見本を閉じる" : "接続をやめる"}</button>
       </footer>
-      {opened && <Detail key={opened.id} cloth={opened} onClose={() => setOpened(null)} />}
+      {opened && <Detail key={opened.id} cloth={opened} save={save?.id === opened.id ? { ...save } : save?.busy ? { id: opened.id, busy: true, message: "" } : null}
+        onChange={(change, isUndo) => void changeCloth(opened.id, change, isUndo)} onReconnect={connect} onClose={() => setOpenedId(null)} />}
     </div>
   );
 }
@@ -120,7 +165,7 @@ function Start({ notice, onSample }: { notice: string | null; onSample: () => vo
       <button type="button" className="primary" onClick={connect} disabled={!isReady()}>Notionとつなぐ</button>
       {!isReady() && <p className="meta">いまは準備中です。見本だけ見られます。</p>}
       <button type="button" className="secondary" onClick={onSample}>見本を見る</button>
-      <p className="meta">服のデータはNotionに置いたままです。このアプリは読むだけで、書きかえたり保存したりしません。</p>
+      <p className="meta">服のデータはNotionに置いたままです。このアプリが書きかえるのは、ボタンを押した服の「置き場所」と「最終着用日」だけです。</p>
     </div>
   );
 }
