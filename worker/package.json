@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --ip 0.0.0.0 --port 8787",
+    "build": "tsc --noEmit",
     "deploy": "wrangler deploy",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
