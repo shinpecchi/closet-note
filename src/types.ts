@@ -16,7 +16,7 @@ export interface Cloth {
 }
 
 /** 画面から書きかえられる項目。null は空欄に戻す */
-export type ClothChange = Partial<Pick<Cloth, "place" | "lastWorn">>;
+export type ClothChange = Partial<Pick<Cloth, "place" | "lastWorn" | "wash" | "dryer" | "washNote">>;
 
 /** 許可された中で見えたもの。missing はDBに足りない項目、ページなら null */
 export interface Seen {
