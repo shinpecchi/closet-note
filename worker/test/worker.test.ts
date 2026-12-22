@@ -94,3 +94,36 @@ test("DB探し：ページが多くても、外に出る回数は50回を超え�
   await get("/clothes", await authed());
   assert.ok(n < 50, String(n));
 });
+
+const ID = "a17b6d26-97b7-4c8a-8378-ba77c7753b5b";
+const post = async (body: unknown, id = ID) => worker.fetch(new Request(`${W}/clothes/${id}`, { method: "POST", headers: await authed(), body: JSON.stringify(body) }), env);
+
+test("書きかえ：押した項目だけをNotionに送る", async () => {
+  const sent: any[] = [];
+  mock((u, i) => { sent.push([i.method, new URL(u).pathname, JSON.parse(i.body as string)]); return Response.json({}); });
+  assert.equal((await post({ place: "洗濯中" })).status, 200);
+  assert.equal((await post({ lastWorn: null })).status, 200);
+  assert.deepEqual(sent, [
+    ["PATCH", `/v1/pages/${ID}`, { properties: { 置き場所: { select: { name: "洗濯中" } } } }],
+    ["PATCH", `/v1/pages/${ID}`, { properties: { 最終着用日: { date: null } } }],
+  ]);
+});
+test("書きかえ：ほかの項目・おかしな値・ログインなしは、Notionに送らず断る", async () => {
+  mock(() => { throw new Error("呼ばれてはいけない"); });
+  for (const b of [{}, null, [], { name: "x" }, { place: "洗濯中", 名前: "x" }, { place: 1 }, { place: "a,b" }, { lastWorn: "今日" }]) assert.equal((await post(b)).status, 400, JSON.stringify(b));
+  assert.equal((await post({ place: "洗濯中" }, "../users")).status, 404);
+  assert.equal((await worker.fetch(new Request(`${W}/clothes/${ID}`, { method: "POST", body: '{"place":null}' }), env)).status, 401);
+});
+test("書きかえ：権限がなければ知らせる。ログインを更新していたら失敗でも返す", async () => {
+  mock((u, i) => u.endsWith("/oauth/token") ? Response.json({ access_token: "NEW", refresh_token: "NEW2" })
+    : new Response("", { status: (i.headers as any).Authorization === "Bearer NEW" ? 403 : 401 }));
+  const r = await post({ place: "洗濯中" });
+  assert.equal(r.status, 403);
+  assert.equal(((await r.json()) as any).error, "no_write");
+  assert.equal((await unseal(r.headers.get("X-New-Session")!, env.SESSION_KEY))?.access, "NEW");
+});
+test("書きかえ：ブラウザの事前確認に答える", async () => {
+  const r = await worker.fetch(new Request(`${W}/clothes/${ID}`, { method: "OPTIONS" }), env);
+  assert.match(r.headers.get("Access-Control-Allow-Headers")!, /Content-Type/);
+  assert.match(r.headers.get("Access-Control-Allow-Methods")!, /POST/);
+});

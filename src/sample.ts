@@ -1,11 +1,12 @@
 import type { Cloth, ClosetData } from "./types";
+import { localDate } from "./closetLogic";
 
 // 「見本を見る」で出す架空のデータ
 const c = (id: string, name: string, category: string, wash: string[], more: Partial<Cloth> = {}): Cloth => ({
   id, name, category: [category], season: ["秋", "冬"], color: null, decision: "継続", lastWorn: null, wash, dryer: wash.length ? "使えない" : null,
   washNote: null, place: "クローゼット", notionUrl: null, ...more,
 });
-const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const ago = (days: number) => localDate(new Date(Date.now() - days * 86_400_000));
 export const sample: ClosetData = {
   updatedAt: new Date().toISOString(),
   clothes: [

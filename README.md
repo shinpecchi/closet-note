@@ -35,7 +35,8 @@ Notion の「手持ちの服」を、絵つきのクローゼットとして見�
 3. **Notion**：開発者ページで接続を作る
    - 認証は OAuth、使える範囲は「Any workspace」（あとから変えられない）
    - リダイレクトURI：`https://closet-note.shinpecchi-dev.workers.dev/callback`
-   - 権限は「コンテンツを読む」だけ
+   - 権限は「コンテンツを読む」（Read content）と「コンテンツを更新する」（Update content）
+   - 権限をあとから変えたときは、画面でもう一度Notionとつなぎ直す
 4. **Cloudflare** の Worker → Settings → Variables and Secrets に、Secret として3つ登録する
    - `NOTION_CLIENT_ID`、`NOTION_CLIENT_SECRET`：3で出てきた値
    - `SESSION_KEY`：32文字以上のでたらめな文字列（パスワード作成機能などで作る）
