@@ -8,7 +8,7 @@
  *   GET  /callback  許可のあと戻ってくる場所
  *   GET  /clothes   服の一覧を返す
  */
-import type { Cloth, ClosetData } from "../../src/types";
+import type { Cloth, ClosetData, Seen } from "../../src/types";
 
 export interface Env {
   APP_URL: string; // 画面のURL（最後は / で終える）
@@ -123,11 +123,12 @@ async function clothes(req: Request, env: Env): Promise<{ data: ClosetData; newS
   if (!tokens) throw new HttpError(401, "login_required");
   let newSession: string | undefined;
 
-  const notion = async (path: string, body: object, retry = true): Promise<any> => {
+  // body があれば POST、なければ GET
+  const notion: Notion = async (path, body, retry = true) => {
     const res = await fetch(`${env.NOTION_API ?? "https://api.notion.com"}/v1/${path}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${tokens!.access}`, "Notion-Version": NOTION_VERSION, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      method: body ? "POST" : "GET",
+      headers: { Authorization: `Bearer ${tokens!.access}`, "Notion-Version": NOTION_VERSION, ...(body && { "Content-Type": "application/json" }) },
+      ...(body && { body: JSON.stringify(body) }),
     });
     if (res.status === 401 && retry) {
       // 期限切れなら、更新用トークンで1回だけ取り直す
@@ -143,22 +144,76 @@ async function clothes(req: Request, env: Env): Promise<{ data: ClosetData; newS
     return res.json();
   };
 
-  const found = await notion("search", { filter: { property: "object", value: "data_source" }, page_size: 100 });
-  const source = found.results.find((d: any) => REQUIRED.every((name) => d.properties?.[name]));
+  const { source, seen } = await findSource(notion);
   if (!source) {
     // ログインを更新していた場合に備え、エラーでも新しいセッションを捨てない
-    return { data: { updatedAt: new Date().toISOString(), clothes: [], noDatabase: true }, newSession };
+    return { data: { updatedAt: new Date().toISOString(), clothes: [], noDatabase: true, seen }, newSession };
   }
 
   const pages: any[] = [];
   let cursor: string | undefined;
   do {
-    const r = await notion(`data_sources/${source.id}/query`, { page_size: 100, ...(cursor && { start_cursor: cursor }) });
+    const r = await notion(`data_sources/${source}/query`, { page_size: 100, ...(cursor && { start_cursor: cursor }) });
     pages.push(...r.results);
     cursor = r.has_more ? r.next_cursor : undefined;
   } while (cursor && pages.length < 2000);
   return { data: { updatedAt: new Date().toISOString(), clothes: pages.map(toCloth) }, newSession };
 }
+
+type Notion = (path: string, body?: object, retry?: boolean) => Promise<any>;
+
+/**
+ * 許可された範囲から「服のDB」を探す。
+ *   1. 検索で出てきたDBを見る
+ *   2. 見つからなければ、許可されたページの中にあるDBをたどる
+ *      （検索は、許可した直後のDBなどを出さないことがあるため）
+ * 見つからなかったときは、見えたものの名前と足りない項目を seen で返す
+ */
+export async function findSource(notion: Notion): Promise<{ source: string | null; seen: Seen[] }> {
+  const seen: Seen[] = [];
+  const checked = new Set<string>();
+  const matches = (d: any): boolean => {
+    checked.add(d.id);
+    const missing = REQUIRED.filter((name) => !d.properties?.[name]);
+    if (missing.length === 0) return true;
+    seen.push({ name: plain(d.title) || "（名前なし）", missing });
+    return false;
+  };
+  const found = await notion("search", { filter: { property: "object", value: "data_source" }, page_size: 100 });
+  for (const d of found.results) if (matches(d)) return { source: d.id, seen: [] };
+
+  // 無料枠では1回の処理で外に出られるのが50回までなので、たどる数に上限をつける
+  let budget = 30;
+  const get = async (path: string): Promise<any | null> => {
+    if (budget-- <= 0) return null;
+    try { return await notion(path); } catch (e) {
+      if (e instanceof HttpError && e.code === "notion_error") return null; // 見えないものは飛ばす
+      throw e;
+    }
+  };
+  const tryId = async (id: string): Promise<boolean> => {
+    if (checked.has(id)) return false;
+    checked.add(id);
+    const d = await get(`data_sources/${id}`);
+    return d !== null && matches(d);
+  };
+  const pages = (await notion("search", { filter: { property: "object", value: "page" }, page_size: 50 })).results as any[];
+  // 服1着のページが見えていれば、その親がDB
+  for (const id of new Set(pages.map((p) => p.parent?.data_source_id).filter(Boolean))) if (await tryId(id)) return { source: id, seen: [] };
+  for (const p of pages.filter((p) => !p.parent?.data_source_id)) {
+    const title = Object.values<any>(p.properties ?? {}).find((v) => v?.type === "title")?.title;
+    seen.push({ name: plain(title) || "（名前なし）", missing: null });
+    const blocks = await get(`blocks/${p.id}/children?page_size=100`);
+    for (const b of blocks?.results ?? []) {
+      if (b.type !== "child_database") continue;
+      const db = await get(`databases/${b.id}`);
+      for (const d of db?.data_sources ?? []) if (await tryId(d.id)) return { source: d.id, seen: [] };
+    }
+  }
+  return { source: null, seen: seen.slice(0, 10) };
+}
+
+const plain = (t: any): string => (t ?? []).map((x: any) => x.plain_text).join("");
 
 export function toCloth(page: any): Cloth {
   const p = page.properties;

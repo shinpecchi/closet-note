@@ -15,8 +15,15 @@ export interface Cloth {
   notionUrl: string | null;
 }
 
+/** 許可された中で見えたもの。missing はDBに足りない項目、ページなら null */
+export interface Seen {
+  name: string;
+  missing: string[] | null;
+}
+
 export interface ClosetData {
   updatedAt: string;
   clothes: Cloth[];
   noDatabase?: boolean; // 許可された中に、服のDBが見つからなかった
+  seen?: Seen[]; // そのとき見えていたもの（原因を画面で知らせるため）
 }

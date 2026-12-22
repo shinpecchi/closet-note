@@ -78,8 +78,21 @@ export function App() {
       {shownData?.noDatabase ? (
         <div className="notice">
           <p>許可したページの中に、服のデータベースが見つかりませんでした。</p>
-          <p>「名前」「カテゴリ」「洗い方」の項目があるデータベースを、接続するときに選んでください。</p>
-          <button type="button" className="primary" onClick={connect}>選び直す</button>
+          <p>「名前」「カテゴリ」「洗い方」の項目があるデータベースか、それが入ったページを選んでください。選んだばかりのときは、1〜2分待つと見つかることがあります。</p>
+          {shownData.seen && shownData.seen.length > 0 ? (
+            <>
+              <p>いま見えているもの：</p>
+              <ul className="seen">
+                {shownData.seen.map((s, i) => (
+                  <li key={i}><b>{s.name}</b>{s.missing ? `：項目が足りません（${s.missing.join("・")}）` : "（ページ）"}</li>
+                ))}
+              </ul>
+            </>
+          ) : <p>いまは、どのページも見えていません。</p>}
+          <div className="notice-actions">
+            <button type="button" className="primary" onClick={() => void reload()} disabled={loading}>{loading ? "探しています…" : "もう一度探す"}</button>
+            <button type="button" className="secondary" onClick={connect}>ページを選び直す</button>
+          </div>
         </div>
       ) : shownData ? (
         tab === "home"
