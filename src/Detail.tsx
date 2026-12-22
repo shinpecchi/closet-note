@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Cloth, ClothChange } from "./types";
 import { GarmentArt } from "./GarmentArt";
+import { WashEditor } from "./WashEditor";
 import { lookOf } from "./garment";
 import { PLACES, TONE, WASH_LABEL, daysSince, localDate, splitName, washGroup } from "./closetLogic";
 
@@ -16,9 +17,10 @@ export function Detail({ cloth: c, save, onChange, onReconnect, onClose }: {
   const group = washGroup(c);
   const days = daysSince(c.lastWorn);
   const wornToday = c.lastWorn === localDate();
+  const [editing, setEditing] = useState(false);
   const busy = save?.busy ?? false;
   const facts: [string, string | null][] = [
-    ["乾燥機", c.dryer], ["色", colorName], ["種類", c.category.join("・") || null], ["季節", c.season.join("・") || null],
+    ["色", colorName], ["種類", c.category.join("・") || null], ["季節", c.season.join("・") || null],
     ["最後に着た日", days === null ? null : days <= 0 ? "今日" : `${days}日前`],
   ];
   return (
@@ -39,8 +41,16 @@ export function Detail({ cloth: c, save, onChange, onReconnect, onClose }: {
           {save?.reconnect && <button type="button" onClick={onReconnect}>Notionとつなぎ直す</button>}
         </div>
         <p className={`wash wash-${TONE[group]}`}>{WASH_LABEL[group]}</p>
-        {c.wash.length > 0 && <ul className="tags">{c.wash.map((w) => <li key={w}>{w}</li>)}</ul>}
-        {c.washNote && <p className="wash-note">{c.washNote}</p>}
+        {editing ? (
+          <WashEditor cloth={c} busy={busy} onCancel={() => setEditing(false)} onSave={(change) => { setEditing(false); if (Object.keys(change).length > 0) onChange(change); }} />
+        ) : (
+          <>
+            {c.wash.length > 0 && <ul className="tags">{c.wash.map((w) => <li key={w}>{w}</li>)}</ul>}
+            <p className="dryer">乾燥機：<b>{c.dryer ?? "まだ未登録"}</b></p>
+            {c.washNote && <p className="wash-note">{c.washNote}</p>}
+            <button type="button" className="secondary wash-edit" disabled={busy} onClick={() => setEditing(true)}>洗い方と乾燥機を{c.wash.length > 0 || c.dryer ? "直す" : "入れる"}</button>
+          </>
+        )}
         <dl className="facts">
           {facts.filter(([, v]) => v !== null).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>

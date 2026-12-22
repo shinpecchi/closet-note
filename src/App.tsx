@@ -78,7 +78,7 @@ export function App() {
     const isSample = mode === "sample";
     const old = (isSample ? sampleData : data)?.clothes.find((c) => c.id === id);
     if (!old) return;
-    const before: ClothChange = { ...("place" in change && { place: old.place }), ...("lastWorn" in change && { lastWorn: old.lastWorn }) };
+    const before = Object.fromEntries((Object.keys(change) as (keyof ClothChange)[]).map((k) => [k, old[k]])) as ClothChange;
     const apply = (part: ClothChange) => {
       edits.current++;
       const f = (d: ClosetData) => ({ ...d, clothes: d.clothes.map((c) => (c.id === id ? { ...c, ...part } : c)) });
@@ -165,7 +165,7 @@ function Start({ notice, onSample }: { notice: string | null; onSample: () => vo
       <button type="button" className="primary" onClick={connect} disabled={!isReady()}>Notionとつなぐ</button>
       {!isReady() && <p className="meta">いまは準備中です。見本だけ見られます。</p>}
       <button type="button" className="secondary" onClick={onSample}>見本を見る</button>
-      <p className="meta">服のデータはNotionに置いたままです。このアプリが書きかえるのは、ボタンを押した服の「置き場所」と「最終着用日」だけです。</p>
+      <p className="meta">服のデータはNotionに置いたままです。このアプリが書きかえるのは、あなたがボタンを押した服の、置き場所・着た日・洗い方・乾燥機・洗濯メモだけです。</p>
     </div>
   );
 }

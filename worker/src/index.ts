@@ -7,7 +7,7 @@
  *   GET  /login     Notion の許可画面へ送る
  *   GET  /callback  許可のあと戻ってくる場所
  *   GET  /clothes   服の一覧を返す
- *   POST /clothes/ID  服1着の「置き場所」「最終着用日」だけを書きかえる
+ *   POST /clothes/ID  服1着の置き場所・最終着用日・洗い方・乾燥機・洗濯メモだけを書きかえる
  */
 import type { Cloth, ClosetData, ClothChange, Seen } from "../../src/types";
 
@@ -162,23 +162,32 @@ async function connectNotion(req: Request, env: Env, renewed: Renewed): Promise<
 
 // ---------- 服を1着だけ書きかえる ----------
 
-/** 書きかえてよい2項目だけを受け取る。ほかの項目が混ざっていたら断る */
+// 書きかえてよい項目と、値の確かめ方。ここにない項目が混ざっていたら断る
+const isOption = (v: unknown) => typeof v === "string" && /^[^,]{1,100}$/.test(v); // Notionの選択肢の名前に , は使えない
+const CHECKS: { [K in keyof Required<ClothChange>]: (v: unknown) => boolean } = {
+  place: (v) => v === null || isOption(v),
+  dryer: (v) => v === null || isOption(v),
+  lastWorn: (v) => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)),
+  wash: (v) => Array.isArray(v) && v.length <= 30 && v.every(isOption),
+  washNote: (v) => v === null || (typeof v === "string" && v.length <= 2000),
+};
 async function readChange(req: Request): Promise<ClothChange> {
   const bad = new HttpError(400, "bad_request");
   const b = await req.json().catch(() => null) as Record<string, unknown> | null;
   if (!b || typeof b !== "object" || Array.isArray(b)) throw bad;
-  const keys = Object.keys(b);
-  if (keys.length === 0 || keys.some((k) => k !== "place" && k !== "lastWorn")) throw bad;
-  const { place, lastWorn } = b;
-  if (place !== undefined && place !== null && !(typeof place === "string" && /^[^,]{1,100}$/.test(place))) throw bad;
-  if (lastWorn !== undefined && lastWorn !== null && !(typeof lastWorn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(lastWorn))) throw bad;
+  const entries = Object.entries(b);
+  if (entries.length === 0 || !entries.every(([k, v]) => Object.hasOwn(CHECKS, k) && CHECKS[k as keyof ClothChange](v))) throw bad;
   return b as ClothChange;
 }
 
 async function change(id: string, c: ClothChange, notion: Notion): Promise<void> {
+  const select = (v: string | null) => ({ select: v === null ? null : { name: v } });
   await notion(`pages/${id}`, {
     properties: {
-      ...(c.place !== undefined && { 置き場所: { select: c.place === null ? null : { name: c.place } } }),
+      ...(c.place !== undefined && { 置き場所: select(c.place) }),
+      ...(c.dryer !== undefined && { 乾燥機: select(c.dryer) }),
+      ...(c.wash !== undefined && { 洗い方: { multi_select: c.wash.map((name) => ({ name })) } }),
+      ...(c.washNote !== undefined && { 洗濯メモ: { rich_text: c.washNote ? [{ text: { content: c.washNote } }] : [] } }),
       ...(c.lastWorn !== undefined && { 最終着用日: { date: c.lastWorn === null ? null : { start: c.lastWorn } } }),
     },
   }, "PATCH");

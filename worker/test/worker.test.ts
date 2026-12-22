@@ -110,7 +110,7 @@ test("書きかえ：押した項目だけをNotionに送る", async () => {
 });
 test("書きかえ：ほかの項目・おかしな値・ログインなしは、Notionに送らず断る", async () => {
   mock(() => { throw new Error("呼ばれてはいけない"); });
-  for (const b of [{}, null, [], { name: "x" }, { place: "洗濯中", 名前: "x" }, { place: 1 }, { place: "a,b" }, { lastWorn: "今日" }]) assert.equal((await post(b)).status, 400, JSON.stringify(b));
+  for (const b of [{}, null, [], { name: "x" }, { place: "洗濯中", 名前: "x" }, { place: 1 }, { place: "a,b" }, { lastWorn: "今日" }, { wash: "洗濯機" }, { wash: null }, { wash: ["a,b"] }, { washNote: "x".repeat(2001) }, { constructor: null }]) assert.equal((await post(b)).status, 400, JSON.stringify(b));
   assert.equal((await post({ place: "洗濯中" }, "../users")).status, 404);
   assert.equal((await worker.fetch(new Request(`${W}/clothes/${ID}`, { method: "POST", body: '{"place":null}' }), env)).status, 401);
 });
@@ -126,4 +126,14 @@ test("書きかえ：ブラウザの事前確認に答える", async () => {
   const r = await worker.fetch(new Request(`${W}/clothes/${ID}`, { method: "OPTIONS" }), env);
   assert.match(r.headers.get("Access-Control-Allow-Headers")!, /Content-Type/);
   assert.match(r.headers.get("Access-Control-Allow-Methods")!, /POST/);
+});
+test("書きかえ：洗い方・乾燥機・メモを、Notionの形にして送る。空にもできる", async () => {
+  const sent: any[] = [];
+  mock((_, i) => { sent.push(JSON.parse(i.body as string).properties); return Response.json({}); });
+  assert.equal((await post({ wash: ["洗濯機", "陰干し"], dryer: "使えない", washNote: "タグを確認した" })).status, 200);
+  assert.equal((await post({ wash: [], dryer: null, washNote: null })).status, 200);
+  assert.deepEqual(sent, [
+    { 乾燥機: { select: { name: "使えない" } }, 洗い方: { multi_select: [{ name: "洗濯機" }, { name: "陰干し" }] }, 洗濯メモ: { rich_text: [{ text: { content: "タグを確認した" } }] } },
+    { 乾燥機: { select: null }, 洗い方: { multi_select: [] }, 洗濯メモ: { rich_text: [] } },
+  ]);
 });
