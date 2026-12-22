@@ -166,3 +166,6 @@ button { font: inherit; }
 
 /* 目には見せず、読み上げソフトにだけ伝える文字 */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.seen { margin: 0 0 12px; padding-left: 1.2em; }
+.notice-actions { display: flex; flex-wrap: wrap; gap: 8px; }

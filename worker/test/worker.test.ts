@@ -56,3 +56,41 @@ test("一覧：でたらめなセッションは断る", async () => {
   assert.equal((await get("/clothes", { Authorization: "Bearer xxx" })).status, 401);
   assert.equal((await get("/clothes")).status, 401);
 });
+
+const list = (r: any[]) => Response.json({ results: r, has_more: false });
+const authed = async () => ({ Authorization: `Bearer ${await seal({ access: "a", refresh: "r" }, env.SESSION_KEY)}` });
+const isPages = (i: RequestInit) => JSON.parse(i.body as string).filter?.value === "page";
+const parentPage = { id: "pg", parent: { type: "workspace" }, properties: { title: { type: "title", title: [{ plain_text: "服の管理" }] } } };
+
+test("DB探し：検索に出なくても、許可したページの中のDBをたどる", async () => {
+  mock((u, i) => {
+    if (u.endsWith("/search")) return list(isPages(i) ? [parentPage] : []);
+    if (u.includes("/blocks/pg/children")) return list([{ id: "t", type: "paragraph" }, { id: "db2", type: "child_database" }, { id: "db1", type: "child_database" }]);
+    if (u.endsWith("/databases/db2")) return Response.json({ data_sources: [{ id: "ds2" }] });
+    if (u.endsWith("/databases/db1")) return Response.json({ data_sources: [{ id: "ds1" }] });
+    if (u.endsWith("/data_sources/ds2")) return Response.json({ id: "ds2", title: [{ plain_text: "理想の型" }], properties: { 役割: {} } });
+    if (u.endsWith("/data_sources/ds1")) return Response.json({ id: "ds1", title: [], properties: props });
+    if (u.endsWith("/data_sources/ds1/query")) return list([page("a")]);
+    return new Response("", { status: 404 });
+  });
+  const j = (await (await get("/clothes", await authed())).json()) as any;
+  assert.equal(j.noDatabase, undefined);
+  assert.equal(j.clothes.length, 1);
+});
+test("DB探し：服1着のページだけ見えるときは、親のDBを使う", async () => {
+  mock((u, i) => u.endsWith("/search") ? list(isPages(i) ? [{ ...page("a"), parent: { type: "data_source_id", data_source_id: "ds1" } }] : [])
+    : u.endsWith("/data_sources/ds1") ? Response.json({ id: "ds1", properties: props }) : list([page("a")]));
+  assert.equal(((await (await get("/clothes", await authed())).json()) as any).clothes.length, 1);
+});
+test("DB探し：見つからなければ、見えたものと足りない項目を返す", async () => {
+  mock((u, i) => u.endsWith("/search") ? list(isPages(i) ? [parentPage] : [{ id: "x", title: [{ plain_text: "服リスト" }], properties: { 名前: {} } }]) : list([]));
+  const j = (await (await get("/clothes", await authed())).json()) as any;
+  assert.equal(j.noDatabase, true);
+  assert.deepEqual(j.seen, [{ name: "服リスト", missing: ["カテゴリ", "洗い方"] }, { name: "服の管理", missing: null }]);
+});
+test("DB探し：ページが多くても、外に出る回数は50回を超えない", async () => {
+  let n = 0;
+  mock((u, i) => { n++; return u.endsWith("/search") ? list(isPages(i) ? Array.from({ length: 50 }, (_, k) => ({ ...parentPage, id: "p" + k })) : []) : list([{ id: "d" + n, type: "child_database" }]); });
+  await get("/clothes", await authed());
+  assert.ok(n < 50, String(n));
+});
