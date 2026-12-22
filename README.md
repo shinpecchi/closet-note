@@ -34,14 +34,13 @@ Notion の「手持ちの服」を、絵つきのクローゼットとして見�
 2. **Cloudflare**：Workers でこのリポジトリをつなぐ。ルートディレクトリは `worker`。公開されたURLを控える
 3. **Notion**：開発者ページで接続を作る
    - 認証は OAuth、使える範囲は「Any workspace」（あとから変えられない）
-   - リダイレクトURI：`https://（中継役のURL）/callback`
+   - リダイレクトURI：`https://closet-note.shinpecchi-dev.workers.dev/callback`
    - 権限は「コンテンツを読む」だけ
 4. **Cloudflare** の Worker → Settings → Variables and Secrets に、Secret として3つ登録する
    - `NOTION_CLIENT_ID`、`NOTION_CLIENT_SECRET`：3で出てきた値
    - `SESSION_KEY`：32文字以上のでたらめな文字列（パスワード作成機能などで作る）
 5. **GitHub** の Settings
    - Pages → Source を「GitHub Actions」
-   - Secrets and variables → Actions → Variables に `VITE_API_URL`（中継役のURL）
    - Actions から「Deploy to GitHub Pages」を実行する
 
 リポジトリ名を変えるときは `worker/wrangler.toml` の `APP_URL` も直す。
