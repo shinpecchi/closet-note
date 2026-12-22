@@ -45,7 +45,7 @@ export function Home({ clothes, onOpen, onCloset }: {
           </div>
         ) : <p className="rack-empty">Notionの「季節」に「{season}」を入れると、ここに並びます。</p>}
         <div className="rack-actions">
-          <a className="primary" {...fukuerabiLink}>今日の服を選ぶ</a>
+          <a className="primary" {...fukuerabiLink}>今日の服を選ぶ<span className="sr-only">（新しいタブで開く）</span></a>
           <button type="button" className="on-rack" onClick={() => go({ season })}>{season}の服を一覧で見る</button>
         </div>
       </section>

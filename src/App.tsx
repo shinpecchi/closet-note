@@ -70,7 +70,7 @@ export function App() {
           {tabs.map(([t, name]) => (
             <a key={t} href={`#${t}`} aria-current={tab === t ? "page" : undefined} onClick={() => t === "closet" && setFilters(NO_FILTER)}>{name}</a>
           ))}
-          <a {...fukuerabiLink}>ふくえらび</a>
+          <a {...fukuerabiLink}>ふくえらび<span className="sr-only">（新しいタブで開く）</span></a>
         </nav>
       </header>
       {mode === "sample" && <p className="meta">これは見本です。実際の服ではありません。</p>}
