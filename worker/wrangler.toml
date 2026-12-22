@@ -1,0 +1,9 @@
+# 中継役の設定。秘密の値はここに書かず、Cloudflare の画面で登録する
+name = "closet-note"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+keep_vars = true   # Cloudflare の画面で登録した値を、公開のたびに消さない
+
+[vars]
+# 画面のURL。リポジトリ名を変えたら、ここも変える
+APP_URL = "https://shinpecchi.github.io/closet-note/"

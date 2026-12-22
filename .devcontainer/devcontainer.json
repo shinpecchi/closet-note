@@ -1,0 +1,16 @@
+{
+  // GitHub Codespaces（ブラウザで動く開発環境）や VS Code で、
+  // compose.yaml と同じコンテナを開くための設定
+  "name": "closet-note",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/app",
+  "overrideCommand": true,
+  "forwardPorts": [5173, 8787],
+  "postCreateCommand": "npm ci && npm ci --prefix worker",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode"]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# PCで試すとき用。.dev.vars という名前でコピーして使う（Git には入らない）
+APP_URL=http://localhost:5173/
+NOTION_CLIENT_ID=
+NOTION_CLIENT_SECRET=
+SESSION_KEY=
