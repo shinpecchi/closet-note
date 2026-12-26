@@ -6,6 +6,7 @@ import { GarmentArt } from "./GarmentArt";
 import { lookOf } from "./garment";
 import { Home } from "./Home";
 import { fukuerabiLink } from "./links";
+import { asText, leaveNote, removeNote } from "./handoff";
 import { Closet } from "./Closet";
 import { Detail, type SaveState } from "./Detail";
 import { NO_FILTER, type Filters } from "./closetLogic";
@@ -60,6 +61,22 @@ export function App() {
 
   useEffect(() => { if (mode === "notion") void reload(); }, [mode, reload]);
 
+  // ふくえらびで使えるように、服の控えをこのブラウザに置く（見本のデータは置かない）
+  useEffect(() => {
+    if (mode !== "notion" || !data) return;
+    if (data.noDatabase) removeNote(); else leaveNote(data.clothes);
+  }, [mode, data]);
+
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyClothes = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied("コピーしました。ふくえらびの「設定」→「手持ちの服」に貼ってください。");
+    } catch {
+      setCopied("コピーできませんでした。もう一度押してください。");
+    }
+  };
+
   // Notionで直して戻ってきたら、自動で読み直す（失敗しても、いまの表示はそのまま）
   useEffect(() => {
     if (mode !== "notion") return;
@@ -99,7 +116,7 @@ export function App() {
     }
   };
 
-  const leave = () => { disconnect(); setData(null); setNotice(null); setMode("start"); history.replaceState(null, "", location.pathname); setTab("home"); };
+  const leave = () => { if (mode === "notion") removeNote(); disconnect(); setCopied(null); setData(null); setNotice(null); setMode("start"); history.replaceState(null, "", location.pathname); setTab("home"); };
 
   if (mode === "start") return <Start notice={notice} onSample={() => { setNotice(null); setMode("sample"); }} />;
 
@@ -145,8 +162,10 @@ export function App() {
       ) : loading && <p className="message">服を読み込んでいます…</p>}
       <footer className="foot">
         {mode === "notion" && <button type="button" onClick={() => void reload()} disabled={loading}>{loading ? "読み込み中…" : "Notionから読み直す"}</button>}
+        {mode === "notion" && shownData && !shownData.noDatabase && <button type="button" onClick={() => void copyClothes(asText(shownData.clothes))}>ふくえらび用にコピー</button>}
         <button type="button" onClick={leave}>{mode === "sample" ? "見本を閉じる" : "接続をやめる"}</button>
       </footer>
+      {copied && <p className="meta" role="status">{copied}</p>}
       {opened && <Detail key={opened.id} cloth={opened} save={save?.id === opened.id ? { ...save } : save?.busy ? { id: opened.id, busy: true, message: "" } : null}
         onChange={(change, isUndo) => void changeCloth(opened.id, change, isUndo)} onReconnect={connect} onClose={() => setOpenedId(null)} />}
     </div>
@@ -165,7 +184,7 @@ function Start({ notice, onSample }: { notice: string | null; onSample: () => vo
       <button type="button" className="primary" onClick={connect} disabled={!isReady()}>Notionとつなぐ</button>
       {!isReady() && <p className="meta">いまは準備中です。見本だけ見られます。</p>}
       <button type="button" className="secondary" onClick={onSample}>見本を見る</button>
-      <p className="meta">服のデータはNotionに置いたままです。このアプリが書きかえるのは、あなたがボタンを押した服の、置き場所・着た日・洗い方・乾燥機・洗濯メモだけです。</p>
+      <p className="meta">服のデータはNotionに置いたままです。「ふくえらび」で使うために、服の名前・種類・季節・置き場所・着た日の控えを、このブラウザの中にだけ残します（「接続をやめる」で消えます）。このアプリが書きかえるのは、あなたがボタンを押した服の、置き場所・着た日・洗い方・乾燥機・洗濯メモだけです。</p>
     </div>
   );
 }
