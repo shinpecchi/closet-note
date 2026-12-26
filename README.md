@@ -1,4 +1,4 @@
-# Closet Note
+# [Closet Note](https://shinpecchi.github.io/closet-note/)
 
 Notion の「手持ちの服」を、絵つきのクローゼットとして見るWebアプリ。
 アプリは「外側」だけで、服のデータは使う人それぞれの Notion に置いたままにする。
@@ -7,7 +7,7 @@ Notion の「手持ちの服」を、絵つきのクローゼットとして見�
 画面（GitHub Pages） ⇄ 中継役（Cloudflare Workers） ⇄ 使う人の Notion
 ```
 
-- 画面：TypeScript ＋ Vite ＋ React。服のデータはサーバーに置かない。「ふくえらび」に渡す控え（名前・種類・季節・置き場所・着た日）だけを、使う人のブラウザに残す
+- 画面：TypeScript ＋ Vite ＋ React。服のデータはサーバーに置かない。「[ふくえらび](https://shinpecchi.github.io/fukuerabi/)」に渡す控え（名前・種類・季節・置き場所・着た日）だけを、使う人のブラウザに残す
 - 中継役：ログインと受け渡しだけ。服のデータもトークンも保存しない（トークンは暗号にして、使う人のブラウザに置く）
 
 ## フォルダの中身
@@ -32,13 +32,13 @@ Notion の「手持ちの服」を、絵つきのクローゼットとして見�
 
 ## 最初の準備（1回だけ・スマホのブラウザでできる）
 1. **GitHub**：このリポジトリを公開（Public）にする（無料の GitHub Pages の条件）
-2. **Cloudflare**：Workers でこのリポジトリをつなぐ。ルートディレクトリは `worker`。公開されたURLを控える
-3. **Notion**：開発者ページで接続を作る
+2. **[Cloudflare](https://dash.cloudflare.com/)**：Workers でこのリポジトリをつなぐ。ルートディレクトリは `worker`。公開されたURLを控える
+3. **[Notion](https://www.notion.so/my-integrations)**：開発者ページで接続を作る
    - 認証は OAuth、使える範囲は「Any workspace」（あとから変えられない）
    - リダイレクトURI：`https://closet-note.shinpecchi-dev.workers.dev/callback`
    - 権限は「コンテンツを読む」（Read content）と「コンテンツを更新する」（Update content）
    - 権限をあとから変えたときは、画面でもう一度Notionとつなぎ直す
-4. **Cloudflare** の Worker → Settings → Variables and Secrets に、Secret として3つ登録する
+4. **[Cloudflare](https://dash.cloudflare.com/)** の Worker → Settings → Variables and Secrets に、Secret として3つ登録する
    - `NOTION_CLIENT_ID`、`NOTION_CLIENT_SECRET`：3で出てきた値
    - `SESSION_KEY`：32文字以上のでたらめな文字列（パスワード作成機能などで作る）
 5. **GitHub** の Settings
